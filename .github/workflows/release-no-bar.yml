@@ -1,0 +1,60 @@
+name: release-no-bar
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v0.11.5-no-bar.1'
+        required: true
+        type: string
+  push:
+    tags: ['v*-no-bar*']
+
+permissions: { contents: write }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: version and tag
+        run: |
+          tag="${{ inputs.tag }}"
+          [ -n "$tag" ] || tag="$GITHUB_REF_NAME"
+          case "$tag" in v*) ;; *) echo "Tag must start with v: $tag"; exit 1 ;; esac
+          ! gh release view "$tag" > /dev/null 2>&1 || { echo "Release $tag already exists."; exit 1; }
+          v=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "V=$v" >> "$GITHUB_ENV"
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip unzip python3
+      - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+      - run: bash tools/dev/setup.sh -y
+      - run: bash tools/dev/java.sh
+      - name: build Windows package
+        run: bash tools/dist-win.sh image "out/tinydroid-$TAG.zip"
+      - name: collect release files
+        run: |
+          set -e
+          mkdir -p out
+          unzip -p "out/tinydroid-$TAG.zip" "tinydroid-windows/tinydroid-$V.exe" > "out/tinydroid-$V.exe"
+          mv "out/tinydroid-$TAG.zip" "out/tinydroid-$TAG-windows-x86_64.zip"
+          if [ -f "out/tinydroid-$TAG-check.zip" ]; then mv "out/tinydroid-$TAG-check.zip" "out/tinydroid-$TAG-windows-x86_64-check.zip"; fi
+          cp LICENSE out/LICENSE.txt
+          cp NOTICE out/NOTICE.txt
+          (cd out && sha256sum * > SHA256SUMS)
+          ls -la out
+      - name: publish release
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Windows x86_64 build of the \`no-bar\` fork of Tinydroid $V.
+
+          - Adds \`--no-bar\` to hide the bottom button bar and use the whole window for the picture.
+          - Built from commit \`$GITHUB_SHA\`.
+
+          Download \`tinydroid-$TAG-windows-x86_64.zip\` for the complete package, or \`tinydroid-$V.exe\` to replace only the program in an existing $V installation.
+          EOF
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Tinydroid $V (no-bar fork)" --notes-file "$RUNNER_TEMP/notes.md" out/*
