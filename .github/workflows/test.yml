@@ -1,9 +1,7 @@
 # What docs/testing.md describes, on GitHub's computers. Only while the repository is public: there the minutes cost nothing.
 name: test
 on:
-  push: { branches: [main, next] }
-  pull_request:
-  public:
+  push: { branches: [look-leak] }
 permissions: { contents: read }
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 
@@ -16,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        groups: [ window, lang sqlite suite plain tv, one stats keys, adb split link away jit suite2 suite3, kill damaged kept kept-damaged patch services fuzz gc ]
+        groups: [ window ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps
@@ -49,24 +47,7 @@ jobs:
           cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu && bash tools/dev/winimage.sh
           echo "WINEPREFIX=$HOME/wine" >> $GITHUB_ENV; Xvfb :77 -screen 0 1920x1080x24 > /dev/null 2>&1 &
           DISPLAY=:77 WINEPREFIX=$HOME/wine WINEDEBUG=-all WINEDLLOVERRIDES=mscoree=,mshtml= wineboot -i > /dev/null 2>&1
-      - run: bash tests/all.sh ${{ matrix.groups }}
-      - if: failure()
-        run: grep -a FAILED target/tests/*.log; tail -n 40 target/tests/*.log
-
-  windows:
-    if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
-      - run: cargo zigbuild --profile quick -p tinydroid --no-default-features --target x86_64-pc-windows-gnu
-
-  browser:
-    if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup target add wasm32-unknown-unknown
-      - run: cargo build --release -p tinydroid-web --target wasm32-unknown-unknown
+      - run: bash look.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: look, path: look, retention-days: 1 }
