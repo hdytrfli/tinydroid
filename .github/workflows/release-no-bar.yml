@@ -35,7 +35,9 @@ jobs:
       - run: bash tools/dev/setup.sh -y
       - run: bash tools/dev/java.sh
       - name: build Windows package
-        run: bash tools/dist-win.sh image "out/tinydroid-$TAG.zip"
+        run: |
+          mkdir -p out
+          bash tools/dist-win.sh image "out/tinydroid-$TAG.zip"
       - name: collect release files
         run: |
           set -e
