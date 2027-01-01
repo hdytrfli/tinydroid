@@ -47,6 +47,10 @@ const DIM: u32 = 0x8f7d6b;
 const LIT: u32 = 0x432418;
 /// The successor shows itself: this process is not needed any more.
 const GONE: u32 = 0x8001;
+/// --no-bar: no button bar at the bottom, and the picture uses the whole window
+static NO_BAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn hide_bar() { NO_BAR.store(true, std::sync::atomic::Ordering::Relaxed); }
+fn bar_height() -> i32 { if NO_BAR.load(std::sync::atomic::Ordering::Relaxed) { 0 } else { 44 * dpi() / 96 } }
 
 /// Before anything asks for sizes: pixels are pixels.
 pub fn aware() { unsafe { let f = far("user32.dll", c"SetProcessDpiAwarenessContext"); if f != 0 { let f: unsafe extern "system" fn(isize) -> i32 = std::mem::transmute(f); f(-4); } } }
@@ -56,7 +60,7 @@ fn frame(w: i32, h: i32) -> (i32, i32) { let mut r = Rect { l: 0, t: 0, r: w, b:
 pub fn fit() -> (i32, i32, i32) {
     let mut a = Rect::default();
     unsafe { SystemParametersInfoW(0x30, 0, &mut a, 0); }
-    let bar = 44 * dpi() / 96;
+    let bar = bar_height();
     let l = [(720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213), (432, 768, 192)];
     l.into_iter().find(|s| { let (w, h) = frame(s.0, s.1 + bar); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
 }
@@ -82,7 +86,7 @@ pub fn shows(lies: bool) -> Option<(i32, i32, i32)> {
         if o == 0 || IsIconic(o) != 0 || GetWindowLongPtrW(o, -16) & 0xc0_0000 == 0 { return None; }
         let mut r = Rect::default();
         GetClientRect(o, &mut r);
-        let (w, h) = (r.r, r.b - 44 * dpi() / 96);
+        let (w, h) = (r.r, r.b - bar_height());
         let n = if IsZoomed(o) == 0 { w.min(h) } else if lies { h.min(w * 9 / 16) } else { w.min(h * 9 / 16) };
         Some(enough(n)).filter(|x| x.0 > fit().0)
     }
@@ -103,7 +107,7 @@ pub fn open(w: i32, h: i32, net: bool) {
         let t = s();
         t.dev = (w, h);
         t.net = net;
-        t.bar = 44 * dpi() / 96;
+        t.bar = bar_height();
         t.tick = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
         if t.tick == 0 { t.tick = CreateWaitableTimerExW(0, 0, 0, 0x1f_0003); }
         let (fw, fh) = frame(w, h + t.bar);
@@ -237,7 +241,7 @@ fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
     Rect { l, t: y, r: l + aw, b: y + ah }
 }
 /// The same for the window of another process, which does not fill the monitor (check.rs presses there)
-pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - 44 * dpi() / 96), dev) }
+pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - bar_height()), dev) }
 /// Does the picture fit as it is? Otherwise it is scaled, and that needs all of it.
 fn fits() -> bool { let t = s(); (t.at.r - t.at.l, t.at.b - t.at.t) == t.dev }
 /// The way from the sheet into the window, for this part of the picture or all of it
@@ -586,7 +590,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if m == 0x232 && !t.big && IsZoomed(w) == 0 { t.zoom = (t.at.r - t.at.l) as f32 / t.dev.0 as f32; }
         }
         0x113 => { if t.modal { step(); } return 0; }
-        0x2e0 => { let r = &*(b as *const Rect); t.bar = 44 * (a & 0xffff) as i32 / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
+        0x2e0 => { let r = &*(b as *const Rect); t.bar = if NO_BAR.load(std::sync::atomic::Ordering::Relaxed) { 0 } else { 44 * (a & 0xffff) as i32 / 96 }; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
         _ => {}
     }
     DefWindowProcW(w, m, a, b)
